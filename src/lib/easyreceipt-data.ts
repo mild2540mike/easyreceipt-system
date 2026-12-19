@@ -163,6 +163,7 @@ export type PurchaseItem = {
   draftIngredientName?: string
   suggestedIngredientIds?: string[]
   importWarnings?: string[]
+  useBranchCost?: boolean
   quantity: number
   unit: string
   unitPrice: number

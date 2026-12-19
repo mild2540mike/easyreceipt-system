@@ -4,6 +4,7 @@ export type StockCheckItem = {
   category: string
   unit: string
   onHand: number
+  costPerUnit: number
   inventoryVersion?: string
 }
 
@@ -39,7 +40,9 @@ export type StockCheckSummary = {
   itemCount: number
 }
 export type SavedStockCheck = StockCheckSummary & {
+  branchName?: string | null
   items: {
+    costPerUnit?: number | null
     id: string
     ingredientId: string
     name: string
@@ -79,6 +82,35 @@ export function parseCount(value: string): number | null {
 
 export function countDifference(actual: number, system: number) {
   return Math.round((actual - system) * 1000) / 1000 || 0
+}
+
+// Quantities have three decimals. Round each line to satang before summing.
+export function stockValue(quantity: number, costPerUnit: number) {
+  const amount = Math.round(Math.abs(quantity) * 1000) * Math.round(costPerUnit * 100)
+  return Math.sign(quantity) * Math.round(amount / 1000) || 0
+}
+
+export function stockAmounts(system: number, actual: number | null, cost: number) {
+  return {
+    system: stockValue(system, cost),
+    actual: actual === null ? null : stockValue(actual, cost),
+    difference: actual === null ? null : stockValue(countDifference(actual, system), cost),
+  }
+}
+
+export function stockTotals(rows: ReturnType<typeof stockAmounts>[]) {
+  let system = 0
+  let actual = 0
+  let difference = 0
+  let count = 0
+  for (const row of rows) {
+    if (row.actual === null || row.difference === null) continue
+    system += row.system
+    actual += row.actual
+    difference += row.difference
+    count++
+  }
+  return { system, actual, difference, count }
 }
 
 export function countNeedsReview(

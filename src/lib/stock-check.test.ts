@@ -1,5 +1,6 @@
 import assert from "node:assert/strict"
 import { describe, it } from "node:test"
+import { draftStockReport, stockCheckReport } from "./stock-check-report"
 
 import {
   countDifference,
@@ -7,6 +8,8 @@ import {
   parseCount,
   readStockCheck,
   stockCheckStorageKey,
+  stockAmounts,
+  stockTotals,
   type StockCheckDraft,
   type StockCheckEntry,
   type StockCheckItem,
@@ -18,8 +21,30 @@ const item: StockCheckItem = {
   category: "ของแห้ง",
   unit: "กก.",
   onHand: 12.5,
+  costPerUnit: 20,
   inventoryVersion: "2026-09-03T08:00:00.000Z",
 }
+describe("stock check valuation in satang", () => {
+  it("uses the selected school's cost for shortages and surpluses", () => {
+    assert.deepEqual(stockAmounts(10, 8, 20), { system: 20000, actual: 16000, difference: -4000 })
+    assert.deepEqual(stockAmounts(10, 12, 25), { system: 25000, actual: 30000, difference: 5000 })
+    assert.equal(stockAmounts(10, 8, 0).difference, 0)
+  })
+  it("includes counted zero, skips blanks and sums signed differences", () => {
+    assert.deepEqual(stockTotals([
+      stockAmounts(12, null, 80),
+      stockAmounts(2, 0, 20),
+      stockAmounts(1, 2, 25),
+      stockAmounts(2, 2, 10),
+    ]), { count: 3, system: 8500, actual: 7000, difference: -1500 })
+  })
+  it("rounds half a satang symmetrically and handles decimal units", () => {
+    assert.equal(stockAmounts(1, 0.995, 1).difference, -1)
+    assert.equal(stockAmounts(1, 1.005, 1).difference, 1)
+    assert.equal(stockAmounts(12.5, 10.25, 20.5).difference, -4613)
+  })
+})
+
 const entry: StockCheckEntry = {
   name: "ข้าวสาร",
   unit: "กก.",
@@ -34,6 +59,35 @@ const draft: StockCheckDraft = {
   startedAt: "2026-09-03T08:00:00Z",
   entries: { rice: entry },
 }
+
+describe("stock reports", () => {
+  const inventory = new Map([["rice", item]])
+  it("only exports valid confirmed counts as drafts", () => {
+    const report = draftStockReport(draft, "A", inventory, "Owner")
+    assert.equal(report?.totals.difference, -4500)
+    assert.equal(report?.id, "DRAFT")
+    assert.equal(draftStockReport(draft, "A", new Map(), "Owner"), null)
+    assert.equal(draftStockReport({ ...draft, entries: { rice: { ...entry, confirmed: false } } }, "A", inventory, "Owner"), null)
+  })
+  it("preserves school name, actual count date in Bangkok and historical zero cost", () => {
+    const line = {
+      ...entry, id: "i", ingredientId: "rice", countedAt: "2026-09-02T18:00:00Z",
+      actualQuantity: 10.25, difference: -2.25, costPerUnit: 0,
+    }
+    const saved = {
+      id: "c", branchId: "a", branchName: "A", createdByName: "Owner",
+      startedAt: draft.startedAt, savedAt: draft.startedAt, itemCount: 1, items: [line],
+    }
+    const report = stockCheckReport(saved, "Renamed", inventory)
+    assert.equal(report.school, "A")
+    assert.equal(report.dateKey, "2026-09-03")
+    assert.equal(report.totals.system, 0)
+    assert.equal(report.notes, "")
+    const old = { ...saved, items: [{ ...line, costPerUnit: null }] }
+    assert.equal(stockCheckReport(old, "A", inventory).lines[0].estimated, true)
+    assert.equal(stockCheckReport(old, "A", new Map()).totals.count, 0)
+  })
+})
 
 describe("stock checks", () => {
   it("distinguishes a real zero from blank, invalid, negative, or overly precise counts", () => {

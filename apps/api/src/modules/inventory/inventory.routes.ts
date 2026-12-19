@@ -6,6 +6,7 @@ import { Router } from "express"
 import { z } from "zod"
 
 import { prisma } from "../../db/prisma"
+import { clearStock, previewStockClear } from "./clear-stock"
 import { getAuthMember } from "../../middleware/auth"
 import { asyncHandler } from "../../utils/async-handler"
 import { badRequest, forbidden, notFound } from "../../utils/http-error"
@@ -373,6 +374,33 @@ inventoryRouter.get(
     res.json({
       inventory: (rows as InventoryRowWithIngredient[]).map(serializeInventoryRow),
     })
+  })
+)
+
+inventoryRouter.get(
+  "/clear-preview",
+  asyncHandler(async (req, res) => {
+    const branchId = routeParam(req.params.branchId, "branchId")
+    const { preview } = await previewStockClear(prisma, getAuthMember(req).id, branchId)
+    res.set("Cache-Control", "no-store").json(preview)
+  })
+)
+
+inventoryRouter.post(
+  "/clear",
+  asyncHandler(async (req, res) => {
+    const branchId = routeParam(req.params.branchId, "branchId")
+    const member = getAuthMember(req)
+    const input = z.object({
+      branchId: z.literal(branchId),
+      revision: z.string().regex(/^[a-f0-9]{64}$/),
+      confirmed: z.literal(true),
+    }).strict().parse(req.body)
+    const result = await prisma.$transaction(
+      (tx) => clearStock(tx, member.id, branchId, input.revision),
+      { isolationLevel: Prisma.TransactionIsolationLevel.Serializable, timeout: 30000 }
+    )
+    res.json(result)
   })
 )
 

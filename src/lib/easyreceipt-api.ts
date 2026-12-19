@@ -1059,6 +1059,35 @@ export async function apiUpdateBranchInventory(
   return normalizeInventoryRow(data.inventory)
 }
 
+export type StockClearPreview = {
+  branchId: string
+  name: string
+  code: string
+  count: number
+  revision: string
+}
+
+export async function apiPreviewStockClear(branchId: string) {
+  const response = await fetch(
+    `${apiBaseUrl}/branches/${encodeURIComponent(branchId)}/inventory/clear-preview`,
+    { credentials: "include", cache: "no-store" }
+  )
+  return parseJsonResponse<StockClearPreview>(response)
+}
+
+export async function apiClearStock(branchId: string, revision: string) {
+  const response = await fetch(
+    `${apiBaseUrl}/branches/${encodeURIComponent(branchId)}/inventory/clear`,
+    {
+      method: "POST",
+      credentials: "include",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ branchId, revision, confirmed: true }),
+    }
+  )
+  return parseJsonResponse<{ count: number }>(response)
+}
+
 export async function apiDeleteBranchInventoryItem(
   branchId: string,
   ingredientId: string

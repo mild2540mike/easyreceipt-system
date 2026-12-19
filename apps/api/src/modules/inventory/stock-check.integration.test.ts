@@ -247,6 +247,8 @@ describe("stock checks on isolated SQL Server", { skip: !enabled }, () => {
     assert.equal(response.status, 200, await response.clone().text())
     const { check } = await readJson(response)
     assert.equal(check.items.length, 4)
+    assert.ok(check.branchName)
+    assert.ok(check.items.every((line) => line.costPerUnit === 42))
     for (let index = 0; index < rows.length; index++) {
       const row = await db.branchInventory.findUniqueOrThrow({
         where: { id: rows[index].id },

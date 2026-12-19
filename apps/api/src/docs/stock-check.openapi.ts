@@ -42,6 +42,7 @@ export const stockCheckSchemas = {
     type: "object",
     properties: {
       ...summaryProperties,
+      branchName: { type: "string", nullable: true },
       items: {
         type: "array",
         items: {
@@ -54,6 +55,7 @@ export const stockCheckSchemas = {
             systemQuantity: quantity,
             actualQuantity: quantity,
             difference: { type: "number" },
+            costPerUnit: { type: "number", nullable: true },
             countedAt: dateTime,
           },
         },

@@ -156,6 +156,7 @@ model BranchInventory {
 }
 
 model StockCheck {
+  branchName String? @db.NVarChar(160)
   id String @id @default(cuid()) @db.NVarChar(64)
   branchId String @db.NVarChar(64)
   createdByMemberId String @db.NVarChar(64)
@@ -175,6 +176,7 @@ model StockCheck {
 }
 
 model StockCheckItem {
+  costPerUnit Decimal? @db.Decimal(18, 2)
   id String @id @default(cuid()) @db.NVarChar(64)
   stockCheckId String @db.NVarChar(64)
   ingredientId String @db.NVarChar(64)

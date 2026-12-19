@@ -181,12 +181,12 @@ purchasesRouter.post(
         ingredient: { isActive: true },
       },
       select: {
+        costPerUnit: true,
         ingredient: {
           select: {
             id: true,
             name: true,
             unit: true,
-            defaultPrice: true,
           },
         },
       },
@@ -198,7 +198,7 @@ purchasesRouter.post(
         id: row.ingredient.id,
         name: row.ingredient.name,
         unit: row.ingredient.unit,
-        defaultPrice: Number(row.ingredient.defaultPrice),
+        defaultPrice: Number(row.costPerUnit),
       })),
     })
 
@@ -224,12 +224,12 @@ purchasesRouter.post(
         ingredient: { isActive: true },
       },
       select: {
+        costPerUnit: true,
         ingredient: {
           select: {
             id: true,
             name: true,
             unit: true,
-            defaultPrice: true,
           },
         },
       },
@@ -242,7 +242,7 @@ purchasesRouter.post(
         id: row.ingredient.id,
         name: row.ingredient.name,
         unit: row.ingredient.unit,
-        defaultPrice: Number(row.ingredient.defaultPrice),
+        defaultPrice: Number(row.costPerUnit),
       })),
     })
 
@@ -477,21 +477,13 @@ purchasesRouter.delete(
           throw badRequest("สถานะบิลนี้ไม่รองรับการลบ")
         }
 
-        const totalsByIngredientId = new Map<
-          string,
-          { quantity: number; value: number }
-        >()
-
+        const totalsByIngredientId = new Map<string, number>()
         for (const item of purchase.items) {
-          const current = totalsByIngredientId.get(item.ingredientId) ?? {
-            quantity: 0,
-            value: 0,
-          }
-          current.quantity = roundQuantity(
-            current.quantity + Number(item.quantity)
+          const current = totalsByIngredientId.get(item.ingredientId) ?? 0
+          totalsByIngredientId.set(
+            item.ingredientId,
+            roundQuantity(current + Number(item.quantity))
           )
-          current.value = roundMoney(current.value + Number(item.lineTotal))
-          totalsByIngredientId.set(item.ingredientId, current)
         }
 
         const inventoryRows = await tx.branchInventory.findMany({
@@ -520,21 +512,12 @@ purchasesRouter.delete(
 
           const beforeQuantity = Number(inventory.onHand)
           const afterQuantity = roundQuantity(
-            beforeQuantity - removed.quantity
+            beforeQuantity - removed
           )
           const reservedQuantity = Number(inventory.reservedQuantity)
-          const currentValue = beforeQuantity * Number(inventory.costPerUnit)
-          const remainingValue = roundMoney(currentValue - removed.value)
-
           if (afterQuantity < reservedQuantity - 0.0005) {
             throw badRequest(
               `ลบบิลไม่ได้ เพราะ ${inventory.ingredient.name} ถูกใช้หรือจองไปแล้ว`
-            )
-          }
-
-          if (remainingValue < -0.01) {
-            throw badRequest(
-              `ลบบิลไม่ได้ เพราะมูลค่าสต็อก ${inventory.ingredient.name} ไม่เพียงพอสำหรับการย้อนรายการ`
             )
           }
 
@@ -544,10 +527,6 @@ purchasesRouter.delete(
             },
             data: {
               onHand: afterQuantity,
-              costPerUnit:
-                afterQuantity > 0
-                  ? roundMoney(Math.max(remainingValue, 0) / afterQuantity)
-                  : 0,
               lastUpdatedAt: new Date(),
             },
           })

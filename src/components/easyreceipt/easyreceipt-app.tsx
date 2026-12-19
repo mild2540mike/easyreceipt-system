@@ -24,6 +24,8 @@ import ExcelJS from "exceljs"
 import { Bar, BarChart, CartesianGrid, Cell, XAxis, YAxis } from "recharts"
 import {
   AlertTriangle,
+  ArrowDownWideNarrow,
+  ArrowUpNarrowWide,
   ArrowLeft,
   BarChart3,
   Bell,
@@ -58,6 +60,7 @@ import {
   Pin,
   Plus,
   ReceiptText,
+  RotateCcw,
   Save,
   Search,
   Send,
@@ -172,6 +175,7 @@ import { saveDailySummaryImages } from "@/lib/daily-summary-image"
 import { cn } from "@/lib/utils"
 import { LastStockCount } from "./last-stock-count"
 import { StockCheckView } from "@/components/easyreceipt/stock-check-view"
+import { apiPreviewStockClear, type StockClearPreview } from "@/lib/easyreceipt-api"
 
 type NavItem = {
   id: ViewId
@@ -2699,7 +2703,7 @@ function PurchaseOrderSection({ store }: { store: Store }) {
       </div>
 
       {purchaseOrderItems.length > 0 ? (
-        <div className="overflow-x-auto">
+        <div className="table-scroll">
           <FreezableTable>
             <TableHeader>
               <TableRow>
@@ -4151,7 +4155,7 @@ function PurchaseView({ store }: { store: Store }) {
           )}
 
           <TabsContent value="table">
-            <div className="overflow-x-auto">
+            <div className="table-scroll">
               <FreezableTable className="min-w-[44rem] text-sm">
                 <TableHeader>
                   <TableRow>
@@ -4754,7 +4758,7 @@ function DraftPurchaseBillCard({
           />
         ))}
       </div>
-      <div className="hidden overflow-x-auto sm:block">
+      <div className="hidden table-scroll sm:block">
         <PurchaseItemsTableHeader>
           {purchase.items.map((item, index) => (
             <DraftPurchaseTableRow
@@ -5018,7 +5022,7 @@ function PurchaseBillCard({
         </div>
       )}
       {isDesktopLayout ? (
-        <div className="overflow-x-auto">
+        <div className="table-scroll">
           <PurchaseItemsTableHeader>
             {items.map((item, index) => (
               <PurchaseTableRow
@@ -5530,7 +5534,7 @@ function IngredientSelect({
       return
     }
 
-    store.updatePurchaseItem(item.id, { ingredientId: ingredient.id })
+    store.updatePurchaseItem(item.id, { ingredientId: ingredient.id, unitPrice: item.unitPrice })
     setQuery(ingredient.name)
     setIsOpen(false)
   }
@@ -6652,7 +6656,7 @@ function UsageView({ store }: { store: Store }) {
           </TabsContent>
 
           <TabsContent value="table">
-            <div className="overflow-x-auto">
+            <div className="table-scroll">
               <FreezableTable className="min-w-[44rem] text-sm">
                 <TableHeader>
                   <TableRow>
@@ -7158,7 +7162,7 @@ function UsageBatchCard({
       </div>
 
       {isDesktopLayout ? (
-        <div className="overflow-x-auto">
+        <div className="table-scroll">
           <FreezableTable className="w-full min-w-[48rem] table-fixed text-xs sm:text-sm">
             <colgroup>
               <col className="w-10" />
@@ -7925,6 +7929,175 @@ function UsageIngredientSelect({
 
 const newIngredientCategory = "วัตถุดิบใหม่"
 
+const stockSortOptions = [
+  { id: "default", label: "ลำดับเดิม", read: null },
+  { id: "quantity", label: "คงเหลือ", read: (row: InventoryRow) => row.onHand },
+  { id: "price", label: "ราคาล่าสุด/หน่วย", read: (row: InventoryRow) => row.ingredient.defaultPrice },
+  { id: "cost", label: "ต้นทุน/หน่วย", read: (row: InventoryRow) => row.costPerUnit },
+]
+
+function StockTableFrame({ children }: { children: ReactNode }) {
+  const frame = useRef<HTMLDivElement>(null)
+  const [pinned, setPinned] = useState(0)
+  const [wide, setWide] = useState(false)
+  const active = wide ? pinned : Math.min(pinned, 1)
+
+  useLayoutEffect(() => {
+    const root = frame.current
+    if (!root) return
+    const observer = new ResizeObserver((entries) => {
+      for (const entry of entries) {
+        if (entry.target === root) {
+          setWide(entry.contentRect.width >= 680)
+        } else if (entry.contentRect.width > 0) {
+          entry.target.closest("table")?.style.setProperty(
+            "--name-width", entry.target.getBoundingClientRect().width + "px"
+          )
+        }
+      }
+    })
+    observer.observe(root)
+    root.querySelectorAll("thead th:first-child").forEach((cell) => observer.observe(cell))
+    return () => observer.disconnect()
+  }, [])
+
+  return (
+    <div ref={frame} className="stock-grid" data-pinned={active}>
+      <div className="mb-2 flex flex-wrap items-center gap-2 text-sm" role="group" aria-label="ตรึงคอลัมน์ด้านซ้าย">
+        <span className="inline-flex items-center gap-1.5 text-muted-foreground">
+          <Pin className="size-4" aria-hidden="true" />
+          ตรึงซ้าย
+        </span>
+        {["ไม่ตรึง", "วัตถุดิบ", "วัตถุดิบ + คงเหลือ"].slice(0, wide ? 3 : 2).map((label, count) => (
+          <button
+            key={label}
+            type="button"
+            className="h-10 rounded-lg border px-3 text-muted-foreground hover:bg-muted aria-pressed:border-sky-300 aria-pressed:bg-sky-50 aria-pressed:text-sky-800"
+            aria-pressed={active === count}
+            onClick={() => setPinned(count)}
+          >
+            {label}
+          </button>
+        ))}
+      </div>
+      {children}
+    </div>
+  )
+}
+
+function ClearStockDialog({ store }: { store: Store }) {
+  const [open, setOpen] = useState(false)
+  const [branchId, setBranchId] = useState("")
+  const [preview, setPreview] = useState<StockClearPreview | null>(null)
+  const [acknowledged, setAcknowledged] = useState(false)
+  const [busy, setBusy] = useState(false)
+  const [error, setError] = useState("")
+  const schools = store.accessibleBranches.filter((branch) => branch.isActive)
+  const selected = schools.find((branch) => branch.id === branchId)
+
+  function changeOpen(next: boolean) {
+    if (busy) return
+    setOpen(next)
+    setBranchId("")
+    setPreview(null)
+    setError("")
+  }
+
+  async function proceed() {
+    if (!selected || busy) return
+    setBusy(true)
+    setError("")
+    try {
+      if (!preview) {
+        const data = await apiPreviewStockClear(selected.id)
+        if (data.branchId !== selected.id) throw new Error("โรงเรียนไม่ตรงกัน กรุณาเลือกใหม่")
+        setAcknowledged(false)
+        setPreview(data)
+        return
+      }
+      if (!acknowledged || !preview.count || preview.branchId !== selected.id) return
+      const result = await store.clearBranchStock(preview.branchId, preview.revision)
+      showAppToast({
+        id: "stock-clear",
+        type: "success",
+        title: "ล้างสต็อกแล้ว",
+        description: `${preview.name} (${preview.code}) · ปรับยอดคงเหลือเป็น 0 จำนวน ${result.count} รายการ`,
+      })
+      setOpen(false)
+    } catch (reason) {
+      setPreview(null)
+      setError(reason instanceof Error ? reason.message : "กรุณาตรวจสอบยอดอีกครั้ง")
+    } finally {
+      setBusy(false)
+    }
+  }
+
+  return (
+    <>
+      <Button variant="outline" className="h-11 border-red-200 text-red-700 hover:bg-red-50" onClick={() => changeOpen(true)}>
+        <RotateCcw /> ล้างสต็อก
+      </Button>
+      <Dialog open={open} onOpenChange={changeOpen}>
+        <DialogContent showCloseButton={!busy}>
+          <DialogHeader>
+            <DialogTitle>{preview ? "ยืนยันการล้างสต็อก" : "เลือกโรงเรียนที่จะล้างสต็อก"}</DialogTitle>
+            <DialogDescription>ล้างได้ครั้งละหนึ่งโรงเรียน โดยคงรายการวัตถุดิบ ราคาล่าสุด ต้นทุน และข้อมูลโรงเรียนอื่นไว้</DialogDescription>
+          </DialogHeader>
+          <div className="space-y-4 px-4">
+            {preview ? (
+              <div role="status" className="rounded-lg border p-4">
+                <p className="break-words text-lg font-semibold">{preview.name} ({preview.code})</p>
+                <p>{preview.count ? `จะปรับยอดคงเหลือเป็น 0 ทั้งหมด ${preview.count} รายการ` : "ยอดคงเหลือทุกรายการเป็น 0 อยู่แล้ว"}</p>
+              </div>
+            ) : (
+              <label className="block space-y-2 font-medium">
+                <span>โรงเรียน</span>
+                <select
+                  className="h-12 w-full rounded-lg border bg-background px-3 text-base"
+                  value={branchId}
+                  disabled={busy}
+                  onChange={(event) => { setBranchId(event.target.value); setError("") }}
+                >
+                  <option value="">เลือกโรงเรียน</option>
+                  {schools.map((branch) => (
+                    <option key={branch.id} value={branch.id}>{branch.name} ({branch.code})</option>
+                  ))}
+                </select>
+              </label>
+            )}
+            {preview?.count !== 0 && (
+              <div className="flex gap-3 rounded-lg border border-red-200 bg-red-50 p-4 leading-6 text-red-900">
+                <AlertTriangle className="mt-1 size-5 shrink-0" />
+                <p><strong>ล้างแล้วไม่สามารถกดย้อนกลับได้</strong><br />
+                  ทุกยอดรวมถึงยอดติดลบจะเป็น 0 แม้รายการที่ตัวกรองซ่อนไว้ โปรดตรวจชื่อโรงเรียนก่อนยืนยัน
+                </p>
+              </div>
+            )}
+            {preview && preview.count > 0 && (
+              <label className="flex items-start gap-2 break-words font-medium">
+                <input type="checkbox" className="size-5 shrink-0" disabled={busy} checked={acknowledged}
+                  onChange={(event) => setAcknowledged(event.target.checked)} />
+                ฉันตรวจสอบแล้วว่าต้องการล้างสต็อกของ {preview.name} ({preview.code})
+              </label>
+            )}
+            {error && <p role="alert" className="text-red-700">{error}</p>}
+          </div>
+          <DialogFooter>
+            <Button variant="outline" disabled={busy} onClick={() => changeOpen(false)}>ยกเลิก</Button>
+            {preview && <Button variant="ghost" disabled={busy} onClick={() => setPreview(null)}>เปลี่ยนโรงเรียน</Button>}
+            {preview?.count !== 0 && (
+              <Button variant={preview ? "destructive" : "default"} disabled={!selected || busy || (!!preview && !acknowledged)} onClick={proceed}>
+                {busy && <LoaderCircle className="animate-spin" />}
+                {preview ? "ยืนยันล้างสต็อก" : "ตรวจสอบรายการ"}
+              </Button>
+            )}
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
+    </>
+  )
+}
+
 function StockView({ store }: { store: Store }) {
   const [editingIngredientId, setEditingIngredientId] = useState<string | null>(
     null
@@ -7936,6 +8109,8 @@ function StockView({ store }: { store: Store }) {
   const [stockSearch, setStockSearch] = useState("")
   const [stockCategory, setStockCategory] = useState("all")
   const [stockFilter, setStockFilter] = useState("in-stock")
+  const [stockSort, setStockSort] = useState(stockSortOptions[0])
+  const [descending, setDescending] = useState(true)
   const [stockFilterModalOpen, setStockFilterModalOpen] = useState(false)
   const [stockViewMode, setStockViewMode] = useState<"mobile" | "table">(
     "table"
@@ -7985,6 +8160,12 @@ function StockView({ store }: { store: Store }) {
       return matchesSearch && matchesCategory && matchesStatus
     })
     .sort((left, right) => {
+      if (stockSort.read) {
+        const difference = stockSort.read(right) - stockSort.read(left)
+        return (descending ? difference : -difference) ||
+          left.ingredient.name.localeCompare(right.ingredient.name, "th")
+      }
+
       const leftIsNew = left.ingredient.category === newIngredientCategory
       const rightIsNew = right.ingredient.category === newIngredientCategory
 
@@ -8115,7 +8296,8 @@ function StockView({ store }: { store: Store }) {
           ))}
         </div>
         <p className="mt-3 text-sm text-muted-foreground">
-          แสดง {visibleInventoryRows.length} จาก {store.inventoryRows.length} รายการ · วัตถุดิบใหม่ถูกเรียงไว้บนสุด
+          แสดง {visibleInventoryRows.length} จาก {store.inventoryRows.length} รายการ
+          {!stockSort.read && " · วัตถุดิบใหม่ถูกเรียงไว้บนสุด"}
         </p>
         {modal && (
           <Button className="mt-4 h-11 w-full" onClick={() => setStockFilterModalOpen(false)}>
@@ -8218,7 +8400,8 @@ function StockView({ store }: { store: Store }) {
 
   return (
     <div className="space-y-5">
-      <div className="flex sm:justify-end">
+      <div className="flex flex-wrap gap-2 sm:justify-end">
+        {store.currentMember?.role === "owner" && <ClearStockDialog store={store} />}
         <a
           href="https://docs.google.com/spreadsheets/d/1Komsh-pPE98nHwk6zigcwFMhZpRTZLPWoTapnZAtCPw/edit?usp=sharing"
           target="_blank"
@@ -8321,19 +8504,51 @@ function StockView({ store }: { store: Store }) {
           }}
           className="gap-3"
         >
-          <TabsList
-            className="h-[52px] w-full p-1 sm:ml-auto sm:w-fit"
-            aria-label="รูปแบบการแสดงคลังวัตถุดิบ"
-          >
-            <TabsTrigger value="mobile" className="h-11 px-4 sm:min-w-36">
-              <List className="size-4" />
-              แสดงรายการ
-            </TabsTrigger>
-            <TabsTrigger value="table" className="h-11 px-4 sm:min-w-36">
-              <Table2 className="size-4" />
-              แสดงตาราง
-            </TabsTrigger>
-          </TabsList>
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <div className="flex w-full flex-wrap items-center gap-2 sm:w-auto">
+              <span className="text-sm text-muted-foreground">เรียงตาม</span>
+              <Select
+                value={stockSort.id}
+                onValueChange={(id) => {
+                  setStockSort(stockSortOptions.find((option) => option.id === id) ?? stockSortOptions[0])
+                  setDescending(true)
+                }}
+              >
+                <SelectTrigger aria-label="เรียงตาม" className="h-11 flex-1 sm:w-44 sm:flex-none">
+                  <SelectValue>{stockSort.label}</SelectValue>
+                </SelectTrigger>
+                <SelectContent align="start">
+                  {stockSortOptions.map(({ id, label }) => (
+                    <SelectItem key={id} value={id} label={label}>{label}</SelectItem>
+                  ))}
+                </SelectContent>
+              </Select>
+              {stockSort.read && (
+                <Button
+                  variant="outline"
+                  className="h-11 gap-2 px-3"
+                  onClick={() => setDescending((current) => !current)}
+                  aria-label={descending ? "เปลี่ยนเป็นน้อยไปมาก" : "เปลี่ยนเป็นมากไปน้อย"}
+                >
+                  {descending ? <ArrowDownWideNarrow /> : <ArrowUpNarrowWide />}
+                  {descending ? "มากไปน้อย" : "น้อยไปมาก"}
+                </Button>
+              )}
+            </div>
+            <TabsList
+              className="h-[52px] w-full p-1 sm:ml-auto sm:w-fit"
+              aria-label="รูปแบบการแสดงคลังวัตถุดิบ"
+            >
+              <TabsTrigger value="mobile" className="h-11 px-4 sm:min-w-36">
+                <List className="size-4" />
+                แสดงรายการ
+              </TabsTrigger>
+              <TabsTrigger value="table" className="h-11 px-4 sm:min-w-36">
+                <Table2 className="size-4" />
+                แสดงตาราง
+              </TabsTrigger>
+            </TabsList>
+          </div>
 
           <TabsContent value="mobile">
             <section
@@ -8454,9 +8669,10 @@ function StockView({ store }: { store: Store }) {
           </TabsContent>
 
           <TabsContent value="table" className="min-w-0">
+            <StockTableFrame>
             <section className="overflow-hidden rounded-lg border border-border bg-background xl:hidden">
-              <div className="overflow-x-auto">
-                <FreezableTable>
+              <div className="table-scroll" tabIndex={0} role="region" aria-label="ตารางคลังวัตถุดิบ">
+                <Table>
             <TableHeader>
               <TableRow>
                 <TableHead className="min-w-56">วัตถุดิบ</TableHead>
@@ -8564,17 +8780,17 @@ function StockView({ store }: { store: Store }) {
                 </TableRow>
               ))}
             </TableBody>
-                </FreezableTable>
+                </Table>
               </div>
             </section>
 
             <section
-              className="hidden overflow-x-auto rounded-lg border border-border bg-background xl:block"
+              className="table-scroll hidden rounded-lg border border-border bg-background xl:block"
               tabIndex={0}
               role="region"
               aria-label="ตารางคลังวัตถุดิบ เลื่อนแนวนอนเพื่อดูทุกคอลัมน์"
             >
-              <FreezableTable className="min-w-[68rem]">
+              <Table className="min-w-[68rem]">
           <TableHeader>
             <TableRow>
               <TableHead>วัตถุดิบ</TableHead>
@@ -8679,8 +8895,9 @@ function StockView({ store }: { store: Store }) {
               </TableRow>
             ))}
           </TableBody>
-              </FreezableTable>
+              </Table>
             </section>
+            </StockTableFrame>
           </TabsContent>
         </Tabs>
       )}
@@ -10341,7 +10558,7 @@ function BudgetsView({ store }: { store: Store }) {
           )}
         </div>
 
-        <div className="overflow-x-auto">
+        <div className="table-scroll">
           <FreezableTable className="min-w-[58rem]">
             <TableHeader>
               <TableRow>
@@ -10565,7 +10782,7 @@ function BranchesView({ store }: { store: Store }) {
         </div>
       ) : (
         <>
-          <div className="hidden overflow-x-auto rounded-lg border border-border bg-background md:block">
+          <div className="hidden table-scroll rounded-lg border border-border bg-background md:block">
             <Table>
               <TableHeader className="bg-muted/40">
                 <TableRow>
@@ -10942,7 +11159,7 @@ function MembersView({ store }: { store: Store }) {
           </div>
         </div>
 
-        <div className="overflow-x-auto rounded-lg border border-border bg-background">
+        <div className="table-scroll rounded-lg border border-border bg-background">
           <FreezableTable className="min-w-[64rem] text-sm">
             <TableHeader className="bg-muted/40">
               <TableRow>

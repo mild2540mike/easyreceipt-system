@@ -239,3 +239,55 @@
     vertical-align: -0.12em;
   }
 }
+
+@layer utilities {
+  .stock-grid {
+    container-type: inline-size;
+  }
+
+  .table-scroll {
+    max-height: 68dvh;
+    overflow: auto;
+    isolation: isolate;
+    scroll-padding-top: 3rem;
+  }
+
+  .table-scroll thead {
+    position: sticky;
+    top: 0;
+    z-index: 4;
+    background: var(--background);
+    box-shadow: inset 0 -1px var(--border);
+  }
+
+  .stock-grid tr > :first-child {
+    width: clamp(7rem, 36cqw, 15rem);
+    min-width: clamp(7rem, 36cqw, 15rem);
+    max-width: clamp(7rem, 36cqw, 15rem);
+    white-space: normal;
+    overflow-wrap: anywhere;
+  }
+
+  .stock-grid:not([data-pinned="0"]) tr > :first-child,
+  .stock-grid[data-pinned="2"] tr > :nth-child(2) {
+    position: sticky;
+    left: 0;
+    z-index: 1;
+    background: var(--background);
+  }
+
+  .stock-grid[data-pinned="2"] tr > :nth-child(2) {
+    left: var(--name-width);
+  }
+
+  .stock-grid[data-pinned="1"] tr > :first-child,
+  .stock-grid[data-pinned="2"] tr > :nth-child(2) {
+    box-shadow: inset -1px 0 var(--border), 4px 0 6px -4px rgb(15 23 42 / 22%);
+  }
+
+  .stock-grid:not([data-pinned="0"]) thead tr > :first-child,
+  .stock-grid[data-pinned="2"] thead tr > :nth-child(2) {
+    z-index: 3;
+    background: color-mix(in srgb, var(--background), #0ea5e9 10%);
+  }
+}

@@ -5,20 +5,27 @@ import { useQuery } from "@tanstack/react-query"
 import { ArrowLeft, Check, ChevronRight } from "lucide-react"
 import { Button } from "@/components/ui/button"
 import { apiGetStockCheck, apiGetStockChecks } from "@/lib/easyreceipt-api"
+import { StockLineValues, StockValueSummary } from "./stock-check-values"
+import { stockCheckReport } from "@/lib/stock-check-report"
+import { StockReportActions } from "./stock-report-actions"
 import {
   differenceLabel,
   formatCount,
   formatStockCheckTime,
+  stockAmounts,
+  type StockCheckItem,
   type SavedStockCheck,
 } from "@/lib/stock-check"
 
 export function StockCheckHistory({
+  inventory,
   branchId,
   branchName,
   memberId,
   savedCheck,
   onClose,
 }: {
+  inventory: ReadonlyMap<string, StockCheckItem>
   branchId: string
   branchName: string
   memberId: string
@@ -53,6 +60,8 @@ export function StockCheckHistory({
     initialData: selectedId === savedCheck?.id ? savedCheck : undefined,
   })
   const check = detail.data
+  const report = check ? stockCheckReport(check, branchName, inventory) : null
+  const lines = report?.lines ?? []
   const query = selectedId ? detail : history
   return (
     <section className="mx-auto max-w-3xl space-y-5 pb-12">
@@ -71,7 +80,7 @@ export function StockCheckHistory({
         >
           {selectedId ? "ผลเช็คที่บันทึกแล้ว" : "ประวัติการเช็ค"}
         </h2>
-        <p className="mt-1 text-base text-muted-foreground">{branchName}</p>
+        <p className="mt-1 text-base text-muted-foreground">{report?.school ?? branchName}</p>
       </div>
       {savedCheck && selectedId === savedCheck.id && (
         <p
@@ -98,22 +107,30 @@ export function StockCheckHistory({
           </Button>
         </div>
       )}
-      {selectedId && check && (
+      {selectedId && check && report && (
         <>
           <div className="space-y-1 border-b border-border pb-4 text-base">
-            <p className="font-medium">{formatStockCheckTime(check.savedAt)}</p>
+            <p className="font-medium">ตรวจนับ {report.counted}</p>
             <p>
               บันทึกโดย {check.createdByName} · {check.itemCount} รายการ
             </p>
             <p className="text-sm text-muted-foreground">
-              ยอดก่อนและหลังปรับ ณ ครั้งที่บันทึก
+              บันทึก {formatStockCheckTime(check.savedAt)} · ใช้ต้นทุน ณ เวลาบันทึกเมื่อมีข้อมูล
             </p>
           </div>
+          <StockReportActions report={report} />
+          {report.notes && <p className="text-sm text-amber-900">{report.notes}</p>}
+          <StockValueSummary
+            scope="คำนวณได้"
+            rows={lines.flatMap(({ item, cost }) => cost === undefined ? [] : [
+              stockAmounts(item.systemQuantity, item.actualQuantity, cost),
+            ])}
+          />
           <ul className="divide-y divide-border rounded-lg border border-border bg-background">
-            {check.items.map((item) => (
+            {lines.map(({ item, cost, estimated }) => (
               <li key={item.id} className="space-y-3 p-4">
                 <h3 className="break-words text-base font-semibold">
-                  {item.name}
+                  {item.name}{estimated && " *"}
                 </h3>
                 <dl className="grid grid-cols-2 gap-3 text-base">
                   <div>
@@ -140,6 +157,13 @@ export function StockCheckHistory({
                 >
                   {differenceLabel(item.difference, item.unit)}
                 </p>
+                {cost === undefined ? (
+                  <p className="text-sm text-muted-foreground">
+                    ไม่รวมในยอดเงิน เพราะไม่พบวัตถุดิบหรือหน่วยนับเปลี่ยนไป
+                  </p>
+                ) : (
+                  <StockLineValues system={item.systemQuantity} actual={item.actualQuantity} cost={cost} />
+                )}
                 <p className="text-sm text-muted-foreground">
                   นับเมื่อ {formatStockCheckTime(item.countedAt)}
                 </p>

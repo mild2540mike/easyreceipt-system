@@ -1,6 +1,7 @@
 "use client"
 
-import { apiSaveStockCheck } from "@/lib/easyreceipt-api"
+import { apiClearStock, apiSaveStockCheck } from "@/lib/easyreceipt-api"
+import { refreshPurchaseCosts } from "@/lib/purchase-cost"
 import type { StockCheckSaveInput } from "@/lib/stock-check"
 
 import { useCallback, useEffect, useMemo, useRef, useState } from "react"
@@ -621,6 +622,7 @@ function mergeInventorySnapshot(
   return {
     ...workspace,
     ingredients: snapshot.ingredients,
+    purchaseItems: refreshPurchaseCosts(workspace.purchaseItems, snapshot.inventoryItems),
     inventoryItems: snapshot.inventoryItems,
   }
 }
@@ -638,6 +640,7 @@ function mergeInventoryRow(
 
   return {
     ...workspace,
+    purchaseItems: refreshPurchaseCosts(workspace.purchaseItems, [row.inventoryItem]),
     ingredients: hasIngredient
       ? workspace.ingredients.map((ingredient) =>
           ingredient.id === row.ingredient.id ? row.ingredient : ingredient
@@ -2520,6 +2523,7 @@ export function useEasyReceiptStore(routeActiveView?: ViewId) {
       }
 
       const nextItem = { ...currentItem, ...patch }
+      if ("unitPrice" in patch) nextItem.useBranchCost = false
 
       if (Object.keys(patch).length > 0) {
         nextItem.importWarnings = undefined
@@ -2539,9 +2543,11 @@ export function useEasyReceiptStore(routeActiveView?: ViewId) {
 
         if (ingredient) {
           nextItem.unit = ingredient.unit
-          if (currentItem.unitPrice <= 0) {
-            nextItem.unitPrice = ingredient.defaultPrice
-          }
+          const inventory = workspace.inventoryItems.find(
+            (row) => row.ingredientId === ingredient.id
+          )
+          nextItem.unitPrice = patch.unitPrice ?? inventory?.costPerUnit ?? 0
+          nextItem.useBranchCost = patch.unitPrice === undefined
           nextItem.draftIngredientName = undefined
         }
       }
@@ -2791,7 +2797,8 @@ export function useEasyReceiptStore(routeActiveView?: ViewId) {
           ingredientId: row.ingredientId,
           quantity: roundQuantity(row.suggestedPurchaseQuantity),
           unit: row.ingredient.unit,
-          unitPrice: row.ingredient.defaultPrice,
+          unitPrice: row.costPerUnit,
+          useBranchCost: true,
           billName:
             workspace.purchaseItems.at(-1)?.billName?.trim() || "",
         }))
@@ -4241,6 +4248,17 @@ export function useEasyReceiptStore(routeActiveView?: ViewId) {
     }
   }
 
+  async function clearBranchStock(branchId: string, revision: string) {
+    try {
+      return await apiClearStock(branchId, revision)
+    } finally {
+      void Promise.allSettled([
+        refreshRecipeAndInventory(branchId),
+        queryClient.invalidateQueries({ queryKey: notificationsQueryKey(branchId) }),
+      ])
+    }
+  }
+
   async function refreshStockCheckInventory(branchId: string) {
     await queryClient.invalidateQueries({ queryKey: inventoryQueryKey(branchId) })
   }
@@ -4755,6 +4773,7 @@ export function useEasyReceiptStore(routeActiveView?: ViewId) {
     canManageBranchBudget,
     canManageBranches,
     canManageIngredientCatalog,
+    clearBranchStock,
     isManagedBranchesLoading: managedBranchesQuery.isPending && shouldLoadManagedBranches,
     isBranchSaving:
       createBranchMutation.isPending ||

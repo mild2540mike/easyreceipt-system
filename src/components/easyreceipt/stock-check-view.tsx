@@ -22,6 +22,8 @@ import {
 } from "lucide-react"
 
 import { StockCheckHistory } from "./stock-check-history"
+import { StockReportActions } from "./stock-report-actions"
+import { draftStockReport } from "@/lib/stock-check-report"
 import { memberCanEditMenu } from "@/lib/easyreceipt-data"
 import { StockCheckApiError } from "@/lib/easyreceipt-api"
 import { Button } from "@/components/ui/button"
@@ -35,17 +37,22 @@ import {
   DialogTitle,
 } from "@/components/ui/dialog"
 import type { EasyReceiptStore } from "@/hooks/use-easyreceipt-store"
+import { formatStockMoney, StockLineValues } from "./stock-check-values"
 import {
   countDifference,
   countNeedsReview,
   differenceLabel,
   emptyStockCheck,
   formatCount,
+  formatStockCheckTime,
   parseCount,
   readStockCheck,
   type SavedStockCheck,
   type StockCheckSaveInput,
   stockCheckStorageKey,
+  stockAmounts,
+  stockTotals,
+  stockValue,
   type StockCheckDraft,
   type StockCheckEntry,
   type StockCheckItem,
@@ -165,6 +172,7 @@ function StockCheckWorkspace({
           category: row.ingredient.category,
           unit: row.ingredient.unit,
           onHand: row.onHand,
+          costPerUnit: row.costPerUnit,
           inventoryVersion: row.inventoryVersion,
         }))
         .sort(
@@ -372,6 +380,7 @@ function StockCheckWorkspace({
   if (historyOpen)
     return (
       <StockCheckHistory
+        inventory={byId}
         branchId={store.activeBranchId}
         branchName={store.activeBranch?.name ?? ""}
         memberId={store.currentMember!.id}
@@ -384,8 +393,18 @@ function StockCheckWorkspace({
     )
 
   const hasAnyEntry = Object.keys(draft.entries).length > 0
+  const amounts = Object.entries(draft.entries).flatMap(([id, entry]) => {
+    const item = byId.get(id)
+    if (!item || (summary && !entry.confirmed) || countNeedsReview(entry, item)) return []
+    return [stockAmounts(item.onHand, parseCount(entry.actual), item.costPerUnit)]
+  })
+  const totals = stockTotals(amounts)
+  const draftReport = summary && !store.inventoryError
+    ? draftStockReport(draft, store.activeBranch?.name ?? "", byId, store.currentMember!.name)
+    : null
+  const warehouse = items.reduce((sum, item) => sum + stockValue(item.onHand, item.costPerUnit), 0)
   return (
-    <div className="mx-auto max-w-3xl space-y-5 pb-24">
+    <div className="@container mx-auto max-w-6xl space-y-4 pb-24">
       <section className="space-y-3">
         {summary && (
           <Button
@@ -396,62 +415,28 @@ function StockCheckWorkspace({
             <ArrowLeft /> กลับไปเช็คต่อ
           </Button>
         )}
-        <div className="flex items-start justify-between gap-3">
-          <div className="min-w-0">
-            <h2
-              ref={headingRef}
-              tabIndex={-1}
-              className="scroll-mt-24 text-xl font-semibold outline-none"
-            >
-              {summary ? "สรุปผลเช็คสต็อก" : "นับของจริง แล้วกรอกจำนวน"}
+        <div className="flex flex-wrap items-center justify-between gap-3">
+          <div>
+            <h2 ref={headingRef} tabIndex={-1} className="scroll-mt-24 text-xl font-semibold outline-none">
+              {summary ? "สรุปผลเช็กสต็อก" : "ตรวจนับสต็อก"} · {store.activeBranch?.name}
             </h2>
-            {!summary && (
-              <p className="mt-1 text-sm font-medium text-primary">
-                {store.activeBranch?.name}
-              </p>
-            )}
-            <p className="mt-1 text-base text-muted-foreground">
-              {summary
-                ? `${store.activeBranch?.name ?? "สาขานี้"} · เช็คแล้ว ${confirmed.length} รายการ`
-                : "ถ้านับได้เท่ากัน กด “ตรงกับระบบ” ได้เลย"}
+            <p className="mt-1 text-sm text-muted-foreground">
+              {summary ? "เริ่มนับ " + formatStockCheckTime(draft.startedAt) : "กรอกจำนวนจริง หรือกด “ตรงกับระบบ”"}
+              {" · "}บันทึกที่หน้าสรุปเพื่อปรับยอดคลัง
             </p>
           </div>
-          {hasAnyEntry && (
-            <Button
-              variant="ghost"
-              className="h-12 shrink-0 px-2 text-sm"
-              disabled={locked}
-              onClick={() => setResetOpen(true)}
-              aria-label="เริ่มเช็คสต็อกรอบใหม่"
-            >
-              <RotateCcw className="size-4" />
-              <span className="hidden sm:inline">เริ่มรอบใหม่</span>
+          <div className="flex items-center gap-2">
+            <Button variant="outline" className="h-11" disabled={saving} onClick={() => setHistoryOpen(true)}>
+              <History /> ประวัติการเช็ก
             </Button>
-          )}
+            {hasAnyEntry && (
+              <Button variant="ghost" className="h-11 px-2" disabled={locked} onClick={() => setResetOpen(true)}>
+                <RotateCcw className="size-4" /> เริ่มรอบใหม่
+              </Button>
+            )}
+          </div>
         </div>
-        <p className="text-sm leading-6 text-muted-foreground">
-          ฉบับร่างในเครื่อง · กดบันทึกเพื่อปรับยอดคลัง
-          {summary && (
-            <span className="block">
-              เริ่มเช็ค{" "}
-              {new Intl.DateTimeFormat("th-TH", {
-                dateStyle: "medium",
-                timeStyle: "short",
-                timeZone: "Asia/Bangkok",
-              }).format(new Date(draft.startedAt))}
-            </span>
-          )}
-        </p>
       </section>
-
-      <Button
-        variant="outline"
-        className="h-12 w-full text-base sm:w-auto"
-        disabled={saving}
-        onClick={() => setHistoryOpen(true)}
-      >
-        <History /> ประวัติการเช็ค
-      </Button>
       {!canSave && (
         <p className="text-sm text-amber-900">
           คุณดูผลเช็คได้ แต่ไม่มีสิทธิ์บันทึกและปรับยอดคลัง
@@ -501,6 +486,30 @@ function StockCheckWorkspace({
         {feedback}
       </p>
 
+      {items.length > 0 && (
+        <section aria-label="มูลค่าสต็อก" className="overflow-hidden rounded-xl border bg-background">
+          <dl className="grid grid-cols-2 @2xl:grid-cols-4">
+            {[
+              { label: "มูลค่าทั้งคลัง", value: warehouse },
+              { label: "ในระบบ", value: totals.system },
+              { label: "นับได้จริง", value: totals.actual },
+              { label: "ผลต่างสุทธิ", value: totals.difference },
+            ].map(({ label, value }, index) => (
+              <div key={label} className={cn("min-w-0 p-3 @2xl:p-4", index === 0 && "bg-primary text-primary-foreground", index === 3 && "bg-muted/60")}>
+                <dt className="text-sm opacity-85">{label}</dt>
+                <dd className={cn("mt-1 break-all text-lg font-semibold tabular-nums @2xl:text-xl",
+                  index === 3 && value < 0 && "text-red-700",
+                  index === 3 && value > 0 && "text-emerald-700")}>
+                  {index > 0 && !totals.count ? "—" : (index === 3 && value > 0 ? "+" : "") + formatStockMoney(value)}
+                </dd>
+              </div>
+            ))}
+          </dl>
+          <p className="border-t px-4 py-2 text-xs leading-5 text-muted-foreground">
+            ใช้ต้นทุนล่าสุดของโรงเรียนนี้ · เทียบเฉพาะ {totals.count} รายการที่{summary ? "ยืนยันแล้ว" : "กรอกแล้วทุกหมวด"} · ไม่รวมรายการที่ต้องเช็กใหม่
+          </p>
+        </section>
+      )}
       {store.inventoryError && items.length === 0 ? (
         <p className="text-base text-muted-foreground">
           {confirmed.length > 0
@@ -509,6 +518,7 @@ function StockCheckWorkspace({
         </p>
       ) : summary ? (
         <>
+          {draftReport && <StockReportActions report={draftReport} />}
           <div className="grid grid-cols-3 divide-x divide-border rounded-lg border border-border bg-background py-4 text-center">
             <div>
               <p className="text-2xl font-semibold tabular-nums text-emerald-800">
@@ -555,7 +565,8 @@ function StockCheckWorkspace({
                     ) === 0
                 ),
               ].map(([id, entry]) => {
-                const review = countNeedsReview(entry, byId.get(id))
+                const item = byId.get(id)
+                const review = countNeedsReview(entry, item)
                 const delta = countDifference(
                   parseCount(entry.actual)!,
                   entry.systemQuantity
@@ -600,6 +611,9 @@ function StockCheckWorkspace({
                         ? "ข้อมูลคลังเปลี่ยน ต้องเช็คใหม่"
                         : differenceLabel(delta, entry.unit)}
                     </p>
+                    {!review && item && (
+                      <StockLineValues system={entry.systemQuantity} actual={parseCount(entry.actual)} cost={item.costPerUnit} />
+                    )}
                     {review && (
                       <Button
                         variant="outline"
@@ -664,7 +678,7 @@ function StockCheckWorkspace({
           <section aria-label="ความคืบหน้าการเช็ค" className="space-y-2">
             <div className="flex flex-wrap items-baseline justify-between gap-2 text-base">
               <p className="font-semibold">
-                เช็คแล้ว {checkedInScope} / {scope.length} รายการ
+                ยืนยันแล้ว {checkedInScope} / {scope.length} รายการ
               </p>
               <span className="text-sm text-muted-foreground">
                 {includeZero ? "รวมยอดเป็น 0" : "รายการที่มีสต็อก"}
@@ -679,7 +693,7 @@ function StockCheckWorkspace({
             />
           </section>
 
-          <section aria-label="ค้นหาและกรองวัตถุดิบ" className="space-y-3">
+          <section aria-label="ค้นหาและกรองวัตถุดิบ" className="grid gap-2 @3xl:grid-cols-[1fr_auto]">
             <div className="flex gap-2">
               <div className="relative min-w-0 flex-1">
                 <label htmlFor="stock-check-search" className="sr-only">
@@ -725,7 +739,7 @@ function StockCheckWorkspace({
             {filtersOpen && (
               <div
                 id="stock-check-filters"
-                className="space-y-2 rounded-lg bg-muted p-3"
+                className="order-last col-span-full space-y-2 rounded-lg bg-muted p-3"
               >
                 <label className="flex items-center gap-3 text-base">
                   <span className="shrink-0">หมวดหมู่</span>
@@ -753,7 +767,7 @@ function StockCheckWorkspace({
                 </label>
               </div>
             )}
-            <div className="flex gap-2" role="group" aria-label="สถานะการเช็ค">
+            <div className="flex items-center gap-1 rounded-lg bg-muted p-1" role="group" aria-label="สถานะการเช็ค">
               {(
                 [
                   { id: "all", label: "ทั้งหมด" },
@@ -766,9 +780,8 @@ function StockCheckWorkspace({
                   variant={filter === tab.id ? "secondary" : "outline"}
                   aria-pressed={filter === tab.id}
                   className={cn(
-                    "h-12 min-w-0 flex-1 px-2 text-base",
-                    filter === tab.id &&
-                      "border-primary/40 bg-sky-50 text-sky-900"
+                    "h-11 min-w-0 flex-1 border-0 bg-transparent px-3 shadow-none @3xl:min-w-24",
+                    filter === tab.id && "bg-background text-primary shadow-sm"
                   )}
                   onClick={() => setFilter(tab.id)}
                 >
@@ -779,7 +792,7 @@ function StockCheckWorkspace({
           </section>
 
           {visible.length ? (
-            <ul className="space-y-3" aria-label="รายการเช็คสต็อก">
+            <ul className="space-y-2" aria-label="รายการเช็คสต็อก">
               {visible.map((item) => (
                 <CountRow
                   key={item.ingredientId}
@@ -944,23 +957,17 @@ function CountRow({
   const inputId = `count-${item.ingredientId}`
   const inputRef = useRef<HTMLInputElement>(null)
   const invalid = attempted && parsed === null
-  const status = review
-    ? "ยอดระบบเปลี่ยน กรุณานับอีกครั้ง"
-    : confirmed
-      ? differenceLabel(delta!, item.unit)
-      : delta !== null
-        ? `${differenceLabel(delta, item.unit)} · รอยืนยัน`
-        : ""
+  const values = stockAmounts(item.onHand, review ? null : parsed, item.costPerUnit)
+  const status = review ? "ต้องเช็กใหม่" : confirmed ? "ยืนยันแล้ว" : parsed !== null ? "รอยืนยัน" : "ยังไม่นับ"
 
   return (
-    <li
-      className={cn(
-        "scroll-mt-24 rounded-lg border bg-background p-4",
-        confirmed && delta === 0 ? "border-emerald-300" : "border-border"
-      )}
-    >
+    <li className={cn(
+      "scroll-mt-24 rounded-xl border bg-background p-3 focus-within:border-primary/50 @3xl:p-4",
+      confirmed && delta === 0 && "border-emerald-200",
+      review && "border-amber-400"
+    )}>
       <form
-        className="space-y-4"
+        className="grid items-center gap-3 @3xl:grid-cols-[minmax(0,1fr)_minmax(0,2fr)_9rem] @5xl:grid-cols-[minmax(0,1fr)_minmax(0,2fr)_14rem]"
         onSubmit={(event) => {
           event.preventDefault()
           setAttempted(true)
@@ -970,42 +977,32 @@ function CountRow({
           } else inputRef.current?.focus()
         }}
       >
-        <div className="flex items-start justify-between gap-3">
-          <div className="min-w-0">
-            <h3 className="break-words text-lg font-semibold leading-7">
-              {item.name}
-            </h3>
-            <p className="mt-1 text-sm text-muted-foreground">
-              {item.category || "ไม่ระบุหมวดหมู่"}
-            </p>
+        <div className="min-w-0 space-y-1">
+          <div className="flex flex-wrap items-center gap-2">
+            <h3 className="break-words text-base font-semibold">{item.name}</h3>
+            <span className={cn("rounded-full px-2 py-0.5 text-xs font-medium",
+              confirmed ? "bg-emerald-50 text-emerald-800" :
+              review || parsed !== null ? "bg-amber-50 text-amber-900" : "bg-muted text-muted-foreground"
+            )}>{status}</span>
           </div>
-          {confirmed && (
-            <span
-              className="inline-flex size-7 shrink-0 items-center justify-center rounded-full bg-emerald-50 text-emerald-800"
-              aria-label="เช็คแล้ว"
-            >
-              <Check className="size-5" />
-            </span>
-          )}
+          <p className="break-words text-xs leading-5 text-muted-foreground">
+            {item.category || "ไม่ระบุหมวดหมู่"} · ต้นทุน {formatStockMoney(stockValue(1, item.costPerUnit))}/{item.unit}
+          </p>
         </div>
-        <div className="grid grid-cols-2 items-start gap-4">
-          <div>
-            <p className="text-sm text-muted-foreground">ในระบบ</p>
-            <p className="mt-3 break-words text-2xl font-semibold tabular-nums">
-              {formatCount(item.onHand)}
+        <div className="grid grid-cols-2 items-start gap-2 text-sm tabular-nums @md:grid-cols-[1fr_1.15fr_1fr]">
+          <div className="min-w-0">
+            <p className="text-muted-foreground">ในระบบ</p>
+            <p className="mt-1 flex min-h-11 items-center break-all text-base font-semibold">
+              {formatCount(item.onHand)} {item.unit}
             </p>
-            <p className="mt-1 break-words text-sm text-muted-foreground">
-              {item.unit}
-            </p>
+            <p className="mt-1 break-all text-muted-foreground">{formatStockMoney(values.system)}</p>
           </div>
-          <div>
-            <label htmlFor={inputId} className="text-base font-medium">
-              นับได้จริง
-            </label>
+          <div className="min-w-0">
+            <label htmlFor={inputId} className="font-medium">นับได้จริง ({item.unit})</label>
             <Input
               ref={inputRef}
               id={inputId}
-              aria-label={`นับจริง ${item.name}`}
+              aria-label={`นับจริง ${item.name} (${item.unit})`}
               value={actual}
               onChange={(event) => {
                 setAttempted(false)
@@ -1015,41 +1012,32 @@ function CountRow({
               inputMode="decimal"
               autoComplete="off"
               type="text"
-              placeholder="กรอกจำนวน"
-              className="mt-2 h-14 bg-background text-right font-semibold tabular-nums md:text-xl"
+              placeholder="จำนวน"
+              className="mt-1 h-11 bg-background text-right text-base font-semibold tabular-nums md:text-base"
               aria-invalid={invalid}
               aria-describedby={`${inputId}-help`}
             />
-            <p
-              id={`${inputId}-help`}
-              className={cn(
-                "mt-1 break-words text-sm",
-                invalid ? "text-red-800" : "text-muted-foreground"
-              )}
-            >
-              {invalid
-                ? "กรอก 0 หรือจำนวนบวก ทศนิยมไม่เกิน 3 ตำแหน่ง"
-                : item.unit}
+            <p id={`${inputId}-help`} className={cn("mt-1 break-words", invalid ? "text-red-800" : "text-muted-foreground")}>
+              {invalid ? "กรอก 0 หรือจำนวนบวก ทศนิยมไม่เกิน 3 ตำแหน่ง" :
+                values.actual === null ? "—" : formatStockMoney(values.actual)}
+            </p>
+          </div>
+          <div className={cn(
+            "col-span-2 flex min-w-0 flex-wrap items-center justify-between gap-1 rounded-lg bg-muted/50 px-2 py-2 @md:col-span-1 @md:block @md:bg-transparent @md:py-0",
+            review ? "text-amber-900" : delta === null ? "text-muted-foreground" :
+            delta < 0 ? "text-red-700" : delta > 0 ? "text-emerald-700" : "text-foreground"
+          )}>
+            <p className="text-muted-foreground">ผลต่าง</p>
+            <p className="break-words font-medium @md:mt-1 @md:flex @md:min-h-11 @md:items-center">
+              {review ? "ยอดเปลี่ยน กรุณานับใหม่" : delta === null ? "—" : differenceLabel(delta, item.unit)}
+            </p>
+            <p className="break-all font-semibold @md:mt-1">
+              {values.difference === null ? "—" : (values.difference > 0 ? "+" : "") + formatStockMoney(values.difference)}
             </p>
           </div>
         </div>
-        {status && (
-          <p
-            className={cn(
-              "flex items-start gap-2 text-base font-medium",
-              review || delta !== 0
-                ? "text-amber-900"
-                : confirmed
-                  ? "text-emerald-800"
-                  : "text-muted-foreground"
-            )}
-          >
-            {review ? <AlertTriangle className="mt-1 size-4 shrink-0" /> : null}
-            {status}
-          </p>
-        )}
         {confirmed ? (
-          <div className="flex items-center justify-between gap-2">
+          <div className="flex flex-wrap items-center justify-between gap-1 @3xl:justify-center">
             <span className="text-sm text-muted-foreground">
               เช็คแล้ว{" "}
               {new Intl.DateTimeFormat("th-TH", {
@@ -1069,11 +1057,11 @@ function CountRow({
             </Button>
           </div>
         ) : (
-          <div className="grid grid-cols-1 gap-2 min-[360px]:grid-cols-2">
+          <div className="grid grid-cols-2 gap-2 @3xl:grid-cols-1 @5xl:grid-cols-2">
             <Button
               type="button"
               variant="outline"
-              className="h-12 min-w-0 flex-1 px-2 text-base"
+              className="h-11 min-w-0 gap-1 px-1 text-sm"
               disabled={disabled}
               onClick={() => {
                 onChange(String(item.onHand), true)
@@ -1085,7 +1073,7 @@ function CountRow({
             </Button>
             <Button
               type="submit"
-              className="h-12 min-w-0 flex-1 px-2 text-base"
+              className="h-11 min-w-0 gap-1 px-1 text-sm"
               disabled={disabled}
             >
               ยืนยันจำนวน
