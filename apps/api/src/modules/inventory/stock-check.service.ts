@@ -9,10 +9,10 @@ import {
   memberCanViewMenu,
 } from "../common/permissions"
 
-const quantity = z
+const quantity = (minimum: number) => z
   .number()
   .finite()
-  .min(0)
+  .min(minimum)
   .max(999_999_999)
   .refine(
     (value) => Math.abs(value * 1000 - Math.round(value * 1000)) < 0.0001,
@@ -28,8 +28,8 @@ export const stockCheckInputSchema = z
           .object({
             ingredientId: z.string().min(1).max(64),
             unit: z.string().min(1).max(32),
-            systemQuantity: quantity,
-            actualQuantity: quantity,
+            systemQuantity: quantity(-999_999_999),
+            actualQuantity: quantity(0),
             inventoryVersion: z.string().datetime(),
             countedAt: z.string().datetime(),
           })

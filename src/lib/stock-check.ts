@@ -145,7 +145,7 @@ export function readStockCheck(value: string | null): StockCheckDraft {
       typeof entry.actual !== "string" ||
       typeof entry.confirmed !== "boolean" ||
       !Number.isFinite(entry.systemQuantity) ||
-      entry.systemQuantity < 0 ||
+      parseCount(String(Math.abs(entry.systemQuantity))) === null ||
       !Number.isFinite(Date.parse(entry.countedAt)) ||
       (entry.confirmed && parseCount(entry.actual) === null)
     )
@@ -169,7 +169,7 @@ export function readStockCheck(value: string | null): StockCheckDraft {
           typeof item.actualQuantity !== "number" ||
           parseCount(String(item.actualQuantity)) === null ||
           typeof item.systemQuantity !== "number" ||
-          parseCount(String(item.systemQuantity)) === null
+          parseCount(String(Math.abs(item.systemQuantity))) === null
       )
     ) {
       throw new Error("Invalid pending stock check")

@@ -52,7 +52,7 @@ export const stockCheckSchemas = {
             ingredientId: { type: "string" },
             name: { type: "string" },
             unit: { type: "string" },
-            systemQuantity: quantity,
+            systemQuantity: { ...quantity, minimum: -999999999 },
             actualQuantity: quantity,
             difference: { type: "number" },
             costPerUnit: { type: "number", nullable: true },
@@ -92,7 +92,7 @@ export const stockCheckSchemas = {
           properties: {
             ingredientId: { type: "string" },
             unit: { type: "string" },
-            systemQuantity: quantity,
+            systemQuantity: { ...quantity, minimum: -999999999 },
             actualQuantity: quantity,
             inventoryVersion: {
               ...dateTime,

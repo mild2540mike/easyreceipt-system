@@ -177,7 +177,7 @@ function StockCheckWorkspace({
         }))
         .sort(
           (a, b) =>
-            Number(b.onHand > 0) - Number(a.onHand > 0) ||
+            Number(b.onHand !== 0) - Number(a.onHand !== 0) ||
             a.name.localeCompare(b.name, "th")
         ),
     [store.inventoryRows]
@@ -207,7 +207,7 @@ function StockCheckWorkspace({
   const matched = confirmed.length - different.length - needsReview.length
   const scope = items.filter(
     (item) =>
-      (includeZero || item.onHand > 0 || !!draft.entries[item.ingredientId]) &&
+      (includeZero || item.onHand !== 0 || !!draft.entries[item.ingredientId]) &&
       (category === "all" || item.category === category)
   )
   const checkedInScope = scope.filter((item) => {
@@ -681,7 +681,7 @@ function StockCheckWorkspace({
                 ยืนยันแล้ว {checkedInScope} / {scope.length} รายการ
               </p>
               <span className="text-sm text-muted-foreground">
-                {includeZero ? "รวมยอดเป็น 0" : "รายการที่มีสต็อก"}
+                {includeZero ? "รวมยอดเป็น 0" : "ยอดบวกและยอดติดลบ"}
                 {category !== "all" ? ` · ${category}` : ""}
               </span>
             </div>
@@ -991,8 +991,8 @@ function CountRow({
         </div>
         <div className="grid grid-cols-2 items-start gap-2 text-sm tabular-nums @md:grid-cols-[1fr_1.15fr_1fr]">
           <div className="min-w-0">
-            <p className="text-muted-foreground">ในระบบ</p>
-            <p className="mt-1 flex min-h-11 items-center break-all text-base font-semibold">
+            <p className="text-muted-foreground">{item.onHand < 0 ? "ในระบบ · ติดลบ" : "ในระบบ"}</p>
+            <p className={cn("mt-1 flex min-h-11 items-center break-all text-base font-semibold", item.onHand < 0 && "text-red-700")}>
               {formatCount(item.onHand)} {item.unit}
             </p>
             <p className="mt-1 break-all text-muted-foreground">{formatStockMoney(values.system)}</p>
@@ -1064,12 +1064,12 @@ function CountRow({
               className="h-11 min-w-0 gap-1 px-1 text-sm"
               disabled={disabled}
               onClick={() => {
-                onChange(String(item.onHand), true)
+                onChange(String(Math.max(0, item.onHand)), true)
                 setAttempted(false)
               }}
             >
               <Check className="size-4" />
-              ตรงกับระบบ
+              {item.onHand < 0 ? "นับได้ 0" : "ตรงกับระบบ"}
             </Button>
             <Button
               type="submit"

@@ -90,6 +90,13 @@ describe("stock reports", () => {
 })
 
 describe("stock checks", () => {
+  it("restores a negative balance and values the adjustment to zero", () => {
+    const negative = { ...entry, systemQuantity: -2.5, actual: "0" }
+    const restored = readStockCheck(JSON.stringify({ ...draft, entries: { rice: negative } }))
+    const report = draftStockReport(restored, "A", new Map([["rice", { ...item, onHand: -2.5 }]]), "Owner")
+    assert.equal(report?.lines[0].item.difference, 2.5)
+    assert.equal(report?.totals.difference, 5000)
+  })
   it("distinguishes a real zero from blank, invalid, negative, or overly precise counts", () => {
     assert.equal(parseCount("0"), 0)
     assert.equal(parseCount(" ๑๒.๕๐๐ "), 12.5)
@@ -188,6 +195,11 @@ describe("stock checks", () => {
     }
     const restored = readStockCheck(JSON.stringify({ ...draft, pendingSave }))
     assert.deepEqual(restored.pendingSave, pendingSave)
+    const negativeSave = {
+      ...pendingSave,
+      items: [{ ...pendingSave.items[0], systemQuantity: -2.5 }],
+    }
+    assert.deepEqual(readStockCheck(JSON.stringify({ ...draft, pendingSave: negativeSave })).pendingSave, negativeSave)
     assert.throws(() =>
       readStockCheck(
         JSON.stringify({ ...draft, pendingSave: { ...pendingSave, items: [] } })
