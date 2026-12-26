@@ -175,6 +175,7 @@ import { saveDailySummaryImages } from "@/lib/daily-summary-image"
 import { cn } from "@/lib/utils"
 import { LastStockCount } from "./last-stock-count"
 import { StockCheckView } from "@/components/easyreceipt/stock-check-view"
+import { stockValue } from "@/lib/stock-check"
 import { apiPreviewStockClear, type StockClearPreview } from "@/lib/easyreceipt-api"
 
 type NavItem = {
@@ -8195,10 +8196,9 @@ function StockView({ store }: { store: Store }) {
   const totalStockValue = useMemo(
     () =>
       store.inventoryRows.reduce(
-        (total, item) =>
-          total + item.onHand * item.ingredient.defaultPrice,
+        (total, item) => total + stockValue(item.onHand, item.costPerUnit),
         0
-      ),
+      ) / 100,
     [store.inventoryRows]
   )
   const hasStockFilters =
@@ -8425,7 +8425,7 @@ function StockView({ store }: { store: Store }) {
         <MetricCard
           label="มูลค่าคงเหลือทั้งหมด"
           value={formatCurrency(totalStockValue)}
-          helper="รวมทุกรายการ: คงเหลือสต๊อก × ราคาล่าสุด/หน่วย"
+          helper="รวมทุกรายการจากต้นทุน/หน่วยของโรงเรียนนี้ × สต็อกคงเหลือ"
           icon={CircleDollarSign}
           tone="border-violet-200 bg-violet-50 text-violet-800"
           valueClassName="break-words text-lg tabular-nums sm:text-2xl"
