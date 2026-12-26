@@ -10,6 +10,7 @@ import {
   stockCheckStorageKey,
   stockAmounts,
   stockTotals,
+  totalStockSatang,
   type StockCheckDraft,
   type StockCheckEntry,
   type StockCheckItem,
@@ -25,6 +26,13 @@ const item: StockCheckItem = {
   inventoryVersion: "2026-09-03T08:00:00.000Z",
 }
 describe("stock check valuation in satang", () => {
+  it("values the entire school inventory independently of the latest catalog price", () => {
+    const row = { onHand: 2, costPerUnit: 50, ingredient: { defaultPrice: 55 } }
+    assert.equal(totalStockSatang([row]), 10000)
+    row.ingredient.defaultPrice = 80
+    assert.equal(totalStockSatang([row]), 10000)
+    assert.equal(totalStockSatang([row, { ...row, costPerUnit: 0 }, { ...row, onHand: -0.5 }]), 7500)
+  })
   it("uses the selected school's cost for shortages and surpluses", () => {
     assert.deepEqual(stockAmounts(10, 8, 20), { system: 20000, actual: 16000, difference: -4000 })
     assert.deepEqual(stockAmounts(10, 12, 25), { system: 25000, actual: 30000, difference: 5000 })

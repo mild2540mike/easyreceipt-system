@@ -90,6 +90,10 @@ export function stockValue(quantity: number, costPerUnit: number) {
   return Math.sign(quantity) * Math.round(amount / 1000) || 0
 }
 
+export function totalStockSatang(rows: readonly Pick<StockCheckItem, "onHand" | "costPerUnit">[]) {
+  return rows.reduce((total, row) => total + stockValue(row.onHand, row.costPerUnit), 0)
+}
+
 export function stockAmounts(system: number, actual: number | null, cost: number) {
   return {
     system: stockValue(system, cost),

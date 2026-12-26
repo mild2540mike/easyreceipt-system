@@ -175,7 +175,7 @@ import { saveDailySummaryImages } from "@/lib/daily-summary-image"
 import { cn } from "@/lib/utils"
 import { LastStockCount } from "./last-stock-count"
 import { StockCheckView } from "@/components/easyreceipt/stock-check-view"
-import { stockValue } from "@/lib/stock-check"
+import { totalStockSatang } from "@/lib/stock-check"
 import { apiPreviewStockClear, type StockClearPreview } from "@/lib/easyreceipt-api"
 
 type NavItem = {
@@ -8035,7 +8035,11 @@ function ClearStockDialog({ store }: { store: Store }) {
 
   return (
     <>
-      <Button variant="outline" className="h-11 border-red-200 text-red-700 hover:bg-red-50" onClick={() => changeOpen(true)}>
+      <Button
+        variant="outline"
+        className="h-11 border-red-200 text-red-700 hover:bg-red-50 max-sm:shrink-0 max-sm:gap-1.5 max-sm:rounded-xl max-sm:px-3"
+        onClick={() => changeOpen(true)}
+      >
         <RotateCcw /> ล้างสต็อก
       </Button>
       <Dialog open={open} onOpenChange={changeOpen}>
@@ -8194,11 +8198,7 @@ function StockView({ store }: { store: Store }) {
     (item) => item.costPerUnit === 0
   ).length
   const totalStockValue = useMemo(
-    () =>
-      store.inventoryRows.reduce(
-        (total, item) => total + stockValue(item.onHand, item.costPerUnit),
-        0
-      ) / 100,
+    () => totalStockSatang(store.inventoryRows) / 100,
     [store.inventoryRows]
   )
   const hasStockFilters =
@@ -8400,18 +8400,21 @@ function StockView({ store }: { store: Store }) {
 
   return (
     <div className="space-y-5">
-      <div className="flex flex-wrap gap-2 sm:justify-end">
+      <div className="flex gap-2 sm:flex-wrap sm:justify-end">
         {store.currentMember?.role === "owner" && <ClearStockDialog store={store} />}
         <a
           href="https://docs.google.com/spreadsheets/d/1Komsh-pPE98nHwk6zigcwFMhZpRTZLPWoTapnZAtCPw/edit?usp=sharing"
           target="_blank"
           rel="noopener noreferrer"
-          className={cn(buttonVariants({ variant: "outline" }), "h-11 w-full gap-2 px-4 sm:w-auto")}
+          className={cn(
+            buttonVariants({ variant: "outline" }),
+            "h-11 gap-2 px-4 max-sm:flex-1 max-sm:rounded-xl max-sm:border-emerald-200 max-sm:bg-emerald-50 max-sm:px-2 max-sm:text-emerald-800"
+          )}
           aria-label="เปิด Google Sheet คลังวัตถุดิบในแท็บใหม่"
         >
           <Table2 className="size-4" />
-          เปิด Google Sheet
-          <ExternalLink className="size-4" />
+          <span><span className="max-sm:hidden">เปิด </span>Google Sheet</span>
+          <ExternalLink className="size-4 max-[360px]:hidden" />
         </a>
       </div>
       <section className="grid grid-cols-2 gap-3 sm:grid-cols-3">
@@ -8425,7 +8428,7 @@ function StockView({ store }: { store: Store }) {
         <MetricCard
           label="มูลค่าคงเหลือทั้งหมด"
           value={formatCurrency(totalStockValue)}
-          helper="รวมทุกรายการจากต้นทุน/หน่วยของโรงเรียนนี้ × สต็อกคงเหลือ"
+          helper="รวมทุกรายการจากต้นทุน/หน่วย (โรงเรียนนี้) × สต็อกคงเหลือ"
           icon={CircleDollarSign}
           tone="border-violet-200 bg-violet-50 text-violet-800"
           valueClassName="break-words text-lg tabular-nums sm:text-2xl"

@@ -52,6 +52,7 @@ import {
   stockCheckStorageKey,
   stockAmounts,
   stockTotals,
+  totalStockSatang,
   stockValue,
   type StockCheckDraft,
   type StockCheckEntry,
@@ -402,7 +403,7 @@ function StockCheckWorkspace({
   const draftReport = summary && !store.inventoryError
     ? draftStockReport(draft, store.activeBranch?.name ?? "", byId, store.currentMember!.name)
     : null
-  const warehouse = items.reduce((sum, item) => sum + stockValue(item.onHand, item.costPerUnit), 0)
+  const warehouse = totalStockSatang(items)
   return (
     <div className="@container mx-auto max-w-6xl space-y-4 pb-24">
       <section className="space-y-3">
