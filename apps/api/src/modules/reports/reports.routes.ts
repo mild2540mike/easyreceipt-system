@@ -5,6 +5,7 @@ import { prisma } from "../../db/prisma"
 import { getAuthMember } from "../../middleware/auth"
 import { asyncHandler } from "../../utils/async-handler"
 import { forbidden } from "../../utils/http-error"
+import { loadUsageAudits } from "./usage-audits"
 import {
   getAccessibleBranchIds,
   memberCanViewMenu,
@@ -123,7 +124,12 @@ reportsRouter.get(
       throw forbidden("Member does not have permission to view reports.")
     }
 
-    const query = reportQuerySchema.parse(req.query)
+    const result = reportQuerySchema.safeParse(req.query)
+    if (!result.success) {
+      req.log.warn({ fields: result.error.flatten().fieldErrors }, "Invalid report date parameters")
+      throw result.error
+    }
+    const query = result.data
     const rangeStart = query.from ?? query.date
     const rangeEnd = query.to ?? query.date
     const dateRange =
@@ -209,27 +215,11 @@ reportsRouter.get(
     const usageMovements = stockOutMovements.filter(
       (movement) => movement.movementType === "usage_out"
     )
-    const usageMovementIds = usageMovements.map((movement) => movement.id)
     const organizationIds = Array.from(
       new Set(branches.map((branch) => branch.organizationId))
     )
     const [usageAuditLogs, activeUsageReasons] = await Promise.all([
-      usageMovementIds.length > 0
-        ? prisma.auditLog.findMany({
-            where: {
-              branchId: { in: branchIds },
-              action: "usage_out",
-              entityType: "stock_movement",
-              entityId: { in: usageMovementIds },
-            },
-            select: {
-              entityId: true,
-              metadataJson: true,
-              createdAt: true,
-            },
-            orderBy: { createdAt: "desc" },
-          })
-        : Promise.resolve([]),
+      loadUsageAudits(prisma, usageMovements),
       organizationIds.length > 0
         ? prisma.usageReason.findMany({
             where: {
@@ -255,12 +245,7 @@ reportsRouter.get(
     const usageMetadataByMovementId = new Map<string, UsageAuditMetadata>()
 
     for (const log of usageAuditLogs) {
-      if (!usageMetadataByMovementId.has(log.entityId)) {
-        usageMetadataByMovementId.set(
-          log.entityId,
-          usageAuditMetadata(log.metadataJson)
-        )
-      }
+      usageMetadataByMovementId.set(log.entityId, usageAuditMetadata(log.metadataJson))
     }
 
     const usageGroups = new Map<
